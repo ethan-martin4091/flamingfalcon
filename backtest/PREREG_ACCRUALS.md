@@ -257,3 +257,43 @@ If criterion 1, 2 or 3 fails, the holdout is still run once and reported, but th
 - **Reused symbols:** a current-list ticker may have belonged to a different company earlier. Alpaca bars do not carry a CIK, so a reused symbol can't always be detected. The collision rule (A1.5.4) catches it only when both companies map to the symbol.
 - **Non-common share classes:** the current SEC list can include preferred shares or warrants. A1.5.3 picks the most traded listing, which is normally the common stock, but not always.
 - **Current SIC codes:** SIC comes from EDGAR's current company record, not the code at the time. Firms that changed industry are classified by their present code.
+
+### Amendment 2 · 2026-12-19 · affects the §7 audit rerun and everything after (committed before any new table or any return)
+
+**Why:**
+- Ethan's hand check of #5 (Fiserv FY2019) found that `IncomeLossFromContinuingOperations` (914M) is **before** the 21M attributable to noncontrolling interest (NCI).
+- `NetIncomeLoss`, which 87% of firm-years used, is **after** NCI. So earnings were defined inconsistently across firms, while CFO and assets are consolidated (before NCI).
+- Separately, the first audit flagged §7 item 4: in the primary period, the missing-price rate differs between Q1 and Q5 (Q1 − Q5 = +11.5 points even among firms with public float ≥ $300M). This is driven by the pre-2019 ticker-matching gap.
+
+**A2.1 Earnings: consolidated, before NCI (replaces the Earnings line of §4 and A1.4).**
+- New fallback order: `IncomeLossFromContinuingOperations` → `ProfitLoss` → `NetIncomeLoss`.
+- The A1.4 rules (picking the value by period end, 350–380-day duration, ambiguity exclusion) apply unchanged.
+- The share of firm-years using each tag is recorded in the audit.
+- `NetIncomeLoss` remains only as the last fallback. A firm that reports only `NetIncomeLoss` normally has no NCI, so its after-NCI and before-NCI earnings are the same.
+
+**A2.2 New audit table (no returns): the Q1 − Q5 missing-price gap by formation year.**
+- **Population and quintiles:** as in A1.8.4. Each firm-year belongs to the calendar year of its first formation date.
+- **Views:** two, "all" and "public float ≥ $300M".
+- **Gap:** missing share in Q1 minus missing share in Q5, in percentage points. "Missing" means no ticker match, matched but no bar on the date, or a ticker collision.
+
+**A2.3 Survivorship rule: sets the primary period. It's decided from the A2.2 table before any return is computed.**
+1. **Start year Y:** the first formation year in which |Q1 − Q5 gap| ≤ 3 points in the float ≥ $300M view, **and** every later formation year through 2026 also stays at |gap| ≤ 3.
+   - The 3-point limit applies to the absolute size of the gap, because a gap in either direction is a survivorship problem.
+2. **If the primary would have ≥ 36 months:**
+   - **Primary:** January Y through December 2023. Its first formation date is the last trading day of December Y−1; if Y = 2016, it starts in March 2016, as in Amendment 1.
+   - **Criterion 3's halves:** split at the primary's midpoint. The first half gets the extra month if the count is odd.
+   - **Holdout:** unchanged (Jan 2024 – Nov 2026), and criterion 4 is unchanged.
+3. **If that leaves fewer than 36 primary months:**
+   - primary and holdout merge into **one period**, January Y through November 2026;
+   - criteria 1 and 2 are evaluated on it;
+   - criterion 3's halves split at its midpoint, the first half getting the extra month if odd;
+   - **criterion 4 is dropped**.
+4. **If no formation year qualifies:** the test cannot run as confirmatory under this spec. The decision goes back to Ethan before any return is computed.
+5. **Report-only:** results over the full Mar 2016 – Dec 2023 period are still produced, labelled **"survivorship-biased"**. They are never used for pass/fail.
+
+**A2.4 Hand-check sample.**
+- The hand-check sample stays the **same 10 filings** drawn in the first audit run (seed 20261218). Their accession numbers are:
+  - 0000067215-19-000008, 0000712515-25-000022, 0000950170-24-070222, 0000769397-20-000013, 0000798354-20-000006,
+  - 0000837465-22-000005, 0000886206-21-000040, 0001549346-20-000007, 0001628280-23-034807, 0001674910-19-000209.
+- They are recomputed under A2.1, with changed values marked.
+- They are pinned by accession number because A2.1 changes the pool of firm-years, and the same seed would draw different firms from a different pool.
