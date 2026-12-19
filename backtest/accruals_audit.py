@@ -1,4 +1,4 @@
-"""Accruals test, §7 data audit only (PREREG_ACCRUALS.md v1.0 + Amendment 1). Computes NO returns.
+"""Accruals test, §7 data audit only (PREREG_ACCRUALS.md v1.0 + Amendments 1–3). Computes NO returns.
 
   uv run python -m backtest.accruals_audit
 
@@ -549,7 +549,7 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
     pop = fy[fy["first_formation"].notna()].copy()  # firm-years passing §3 items 1-3 at some formation date
 
     md += ["# Accruals test: §7 data audit (no returns computed)", "",
-           "Spec: `PREREG_ACCRUALS.md` v1.0 + Amendment 1. Price feed: **Alpaca SIP**, raw closes for filters. "
+           "Spec: `PREREG_ACCRUALS.md` v1.0 + Amendments 1–3. Price feed: **Alpaca SIP**, raw closes for filters. "
            "No adjusted prices or returns were fetched or computed.", ""]
 
     # 1. eligible per month and per quintile
@@ -671,7 +671,8 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
             if 1 in miss and 5 in miss:
                 gaps[view][int(y)] = {"q1_missing": miss[1], "q5_missing": miss[5], "gap_pts": 100 * (miss[1] - miss[5]),
                                       "n_q1": n1, "n_q5": n5}
-    years = sorted(gaps["public_float_ge_300M"])
+    # A3.1: only formation years through 2023 decide the start year (holdout years cannot carry the pre-2019 gap)
+    years = sorted(y for y in gaps["public_float_ge_300M"] if y <= 2023)
     start_year = next((y for y in years if all(abs(gaps["public_float_ge_300M"][z]["gap_pts"]) <= GAP_LIMIT_PTS
                                               for z in years if z >= y)), None)
     if start_year is None:
@@ -691,6 +692,14 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
                     "period": f"{first_month[0]}-{first_month[1]:02d} to 2026-11", "months": n_all,
                     "first_half_months": h1, "second_half_months": n_all - h1, "criterion_4": "dropped"}
     out["survivorship_gap_by_year"], out["survivorship_rule"] = gaps, rule
+    # A3.3 report-only: causes of the missing firm-years behind each year's gap (float >= $300M view)
+    causes = {}
+    fl = pop[pop["public_float"].fillna(0) >= MIN_MCAP]
+    for y, g in fl.groupby("first_year"):
+        causes[int(y)] = {f"Q{q}": {c: int((g[g["quintile_at_first"] == q]["status"] == c).sum())
+                                     for c in ("unmatched", "no_bar_on_date", "collision")} | {"n": int((g["quintile_at_first"] == q).sum())}
+                          for q in (1, 5)}
+    out["gap_causes_by_year"] = causes
     md += ["## 4b. Q1 − Q5 missing-price gap by formation year (Amendment 2, no returns)", "",
            "Year = calendar year of the firm-year's first formation date. Gap = Q1 missing − Q5 missing, in points.", "",
            "| Year | Float ≥ $300M: Q1 missing | Q5 missing | **Gap** | n Q1 / Q5 | All: Q1 missing | Q5 missing | Gap |",
@@ -701,7 +710,15 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
                  if f else "– | – | – | –")
         acols = f"{a['q1_missing']:.1%} | {a['q5_missing']:.1%} | {a['gap_pts']:+.1f}" if a else "– | – | –"
         md.append(f"| {y} | {fcols} | {acols} |")
-    md += ["", "**Survivorship rule (A2.3):** " + json.dumps(rule), ""]
+    md += ["", "**Survivorship rule (A2.3 as amended by A3.1):** " + json.dumps(rule), "",
+           "### 4c. Causes of missing firm-years, float ≥ $300M (Amendment 3, report-only)", "",
+           "| Year | Q1 n | Q1 unmatched | Q1 no bar | Q1 collision | Q5 n | Q5 unmatched | Q5 no bar | Q5 collision |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    for y in sorted(causes):
+        c1, c5 = causes[y]["Q1"], causes[y]["Q5"]
+        md.append(f"| {y} | {c1['n']} | {c1['unmatched']} | {c1['no_bar_on_date']} | {c1['collision']} | "
+                  f"{c5['n']} | {c5['unmatched']} | {c5['no_bar_on_date']} | {c5['collision']} |")
+    md.append("")
 
     # 6. feed + supporting counts
     src = Counter(v[1] for v in shares_used.values())
