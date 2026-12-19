@@ -325,3 +325,31 @@ If criterion 1, 2 or 3 fails, the holdout is still run once and reported, but th
 - **Report-only, labelled "survivorship-biased":** results over Mar 2016 – Dec 2023 (A2.3.5).
 
 **A3.3 Report-only audit addition (no returns).** For each formation year, the float ≥ $300M view breaks Q1's and Q5's missing firm-years down by cause: no ticker match, matched but no bar on the date, or ticker collision. This shows what produced 2025's gap. It does not affect any rule.
+
+### Amendment 4 · 2026-12-19 · affects the earnings definition (committed before rerunning the audit, and before any return)
+
+**Hand check of the 10 pinned firm-years (A2.4):**
+- **Who and how:** performed by Claude (chat) against each filing's SEC-rendered financial statements (the R pages). Ethan personally verified #5's earnings (Fiserv FY2019, 914M) in the 10-K itself.
+- **Result:** 9 of 10 matched on all four inputs: earnings, CFO, Assets_y and Assets_y−1.
+- **#9 (SGH / Penguin Solutions, FY ending 2023-08-25) did not match:**
+  - The filing's net income from continuing operations is 9,690 (thousands). The pipeline had 7,858.
+  - 7,858 is 9,690 minus the 1,832 attributable to NCI. It came from `IncomeLossFromContinuingOperations`, which us-gaap defines as "attributable to the parent".
+  - The consolidated figure is `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest` = 9,690,000.
+- **#9 is resolved by this amendment.**
+- **#5:** Fiserv reported its consolidated 914M under the parent-only element. Its parent-only figure is `NetIncomeLoss` = 893M. Under this amendment, 914M comes from the IncludingPortion element.
+
+**Why `ProfitLoss` is not used at step 2:** `ProfitLoss` includes discontinued operations. For firms whose CFO is continuing-operations CFO, that mismatches scope badly. For SGH, accruals would be −0.162 with `ProfitLoss` against −0.035 with continuing operations.
+
+**A4.1 Earnings: consolidated, before NCI (replaces A2.1's order).** The first step that gives a value is used. A1.4's rules apply to every element: pick by period end, a 350–380-day duration, and exclude ambiguous values.
+1. `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest`.
+2. If missing: `IncomeLossFromContinuingOperations` + `NetIncomeLossAttributableToNoncontrollingInterest` for the same period.
+   - The NCI amount must come from the same filing and the same period end, using the same selection rules. It counts as 0 if not reported.
+   - If NCI is reported but its value is ambiguous, step 2 gives no value.
+3. `ProfitLoss`.
+4. `NetIncomeLoss`.
+
+The audit records the share of firm-years at each step, including how many step-2 firm-years add a nonzero NCI.
+
+**A4.2 Limitation.** Step 2 adds back *total* NCI. That total may include a small share from discontinued operations, so step-2 earnings can differ slightly from true consolidated continuing-operations earnings.
+
+**A4.3 Report-only audit count.** The audit counts firm-years whose earnings and CFO cover different scopes, meaning continuing operations against total. Earnings scope: steps 1–2 are continuing; steps 3–4 are total. CFO scope: `…ContinuingOperations` is continuing; `NetCashProvidedByUsedInOperatingActivities` is total. The count is given for all valid firm-years and for those eligible at least once. It does not affect any rule.
