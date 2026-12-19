@@ -1,0 +1,12 @@
+.venv
+.env
+__pycache__
+*.pyc
+state/trades.jsonl
+state/hypotheses.jsonl
+state/heartbeat.json
+state/portfolio.json
+state/history
+backtest
+.railwayignore
+HERMES_BRIEFING.md

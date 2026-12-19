@@ -1,0 +1,30 @@
+# Portfolio strategy goal — defines success/failure for scoring every trade.
+mode: portfolio
+
+buckets:
+  macro_benchmarks:
+    tickers: ["SPY", "QQQ", "IWM", "SMH", "XLE"]
+    target_weight: 0.20          # soft guideline, not enforced as a hard cap
+  mega_cap_tech:
+    tickers: ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL"]
+    target_weight: 0.20
+  high_beta_chips_cyber:
+    tickers: ["AMD", "AVGO", "MU", "CRWD", "PANW"]
+    target_weight: 0.20
+  real_economy_defensives:
+    tickers: ["JPM", "XOM", "CAT", "GEV", "WMT"]
+    target_weight: 0.20
+  catalyst_high_vol:
+    tickers: ["TSLA", "PLTR", "DELL", "MRNA", "SOFI"]
+    target_weight: 0.20
+
+allocation:
+  enforce_bucket_caps: false     # soft guideline only — a high-conviction trade may size past target_weight
+  per_ticker_target_weight: 0.04 # 4% each at equal-weight-within-bucket baseline
+
+target_return_30d: 0.03          # success — portfolio-wide
+max_drawdown:      0.08          # failure — portfolio-wide
+min_sharpe:        1.2           # quality bar — portfolio-wide
+failure_below:     -0.04         # score floor — steeply negative below this
+reflection_every:  20            # cycle cadence (closed trades, whole portfolio)
+one_variable_only: true          # scientific-method guardrail

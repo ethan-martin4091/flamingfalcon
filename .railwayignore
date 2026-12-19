@@ -1,0 +1,4 @@
+.venv
+.env
+backtest/
+pending_hypothesis.json

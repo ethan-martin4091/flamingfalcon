@@ -1,0 +1,12 @@
+version: "01"
+timeframe: 5m            # bar size the RSI is computed on
+entry:
+  indicator: rsi
+  period: 14
+  threshold: 30          # buy when RSI drops below this
+  direction: long
+exit:
+  indicator: rsi
+  threshold: 55          # take profit when RSI recovers above this
+stop_loss_pct: 2.0       # hard stop, % below entry
+position_size_r: 0.5     # multiple of per-ticker target weight (0.5 x 4% = 2% of equity, scaled up to 2x by conviction)

@@ -1,0 +1,3 @@
+# Keep LF everywhere: the worker builds and runs on Linux (Railway).
+* text=auto eol=lf
+*.gz binary
