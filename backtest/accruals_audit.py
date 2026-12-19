@@ -82,7 +82,7 @@ class Sec:
                 return r
             if r.status_code == 404:
                 return None
-            if r.status_code in (403, 429, 500, 502, 503):  # SEC refuses over-limit clients with 403/429
+            if r.status_code in (403, 429) or r.status_code >= 500:  # over-limit refusals and server errors: back off
                 time.sleep(delay)
                 delay = min(delay * 2, 120)
                 continue
@@ -316,11 +316,22 @@ def _num(text: str, scale: str | None, fmt: str | None) -> float | None:
     return v * (10 ** int(scale)) if scale else v
 
 
+FETCH_FAILED: list[str] = []  # cover pages SEC never served after all retries (reported in the audit; not cached)
+
+
 def cover_page(sec: Sec, cik: int, accn: str, meta: dict) -> dict:
     """dei:TradingSymbol values and the per-class EntityCommonStockSharesOutstanding sum from one 10-K."""
     cache = CACHE / "cover" / f"{accn}.json"
     if cache.exists():
         return json.loads(cache.read_text())
+    try:
+        return _cover_page(sec, cik, accn, meta, cache)
+    except (RuntimeError, httpx.HTTPError):
+        FETCH_FAILED.append(accn)
+        return {"symbols": [], "share_classes": 0, "shares_sum": None, "fetch_failed": True}
+
+
+def _cover_page(sec: Sec, cik: int, accn: str, meta: dict, cache: Path) -> dict:
     base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}"
     symbols, shares = [], {}
     if meta.get("inline") and meta.get("doc"):
@@ -630,7 +641,7 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
     src = Counter(v[1] for v in shares_used.values())
     out["counts"] = {"exclusion_reasons": dict(reasons), "match_source": pop["match_source"].value_counts().to_dict(),
                      "shares_source": dict(src), "cover_pages_fetched_for_tickers": len(covers),
-                     "collision_cik_dates": int(pdf["collision"].sum())}
+                     "collision_cik_dates": int(pdf["collision"].sum()), "cover_fetch_failed": sorted(set(FETCH_FAILED))}
     md += ["", "## 6. Price feed", "", "**SIP** (Alpaca historical daily bars, from 2016-01-04; `adjustment=raw` for filters).",
            "", "## Supporting counts", "",
            "- Firm-year construction: " + ", ".join(f"{k.replace('_', ' ')} {v:,}" for k, v in sorted(reasons.items())),
@@ -638,7 +649,8 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
                                                                          pop["match_source"].value_counts().items()),
            "- Shares source (firm-years that reached the market-cap filter): " + ", ".join(f"{k} {v:,}" for k, v in src.items()),
            f"- Collision drops (CIK × formation date): {int(pdf['collision'].sum()):,}",
-           f"- Cover pages fetched for tickers: {len(covers):,}", ""]
+           f"- Cover pages fetched for tickers: {len(covers):,}",
+           f"- Cover pages SEC never served after retries (treated as no symbols / no shares): {len(set(FETCH_FAILED)):,}", ""]
     (OUT / "audit.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
     (OUT / "audit.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     fy.to_pickle(OUT / "firm_years.pkl")
