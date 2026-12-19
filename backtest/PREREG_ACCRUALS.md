@@ -167,4 +167,93 @@ If criterion 1, 2 or 3 fails, the holdout is still run once and reported, but th
 
 ## Amendments
 
-*(None yet. Format: date · what changed · why · which step it affects. Each amendment is committed before that step runs.)*
+*(Format: date · what changed · why · which step it affects. Each amendment is committed before that step runs.)*
+
+### Amendment 1 · 2026-12-18 · affects §7 data audit onward (committed before any data is built)
+
+**Why:**
+- Data checks on 2026-12-18, before any dataset was built and with no returns, found the following:
+  - Alpaca SIP daily history starts 2016-01-04, and this account has no IEX history that early.
+  - EDGAR has no ticker for delisted companies, and `companyfacts` has no ticker field.
+  - Split- and dividend-adjusted prices distort price levels in the past.
+  - EDGAR's `fy` label belongs to the filing, not the value.
+  - `companyfacts` drops per-class share counts.
+- The changes below were decided by Ethan.
+
+**A1.1 Price feed (§2).**
+- **SIP**, verified. This account can query SIP daily bars from 2016-01-04 on, including consolidated volume.
+- The §3 dollar-volume filter therefore applies.
+- Recent SIP data (the last 15 minutes) is not available; this does not affect the test.
+
+**A1.2 Sample periods (§8).**
+- SIP history starts 2016-01-04, so there is no formation close for January 2016, and the first 20-day volume window completes in February.
+- New periods:
+  - **Primary:** Mar 2016 – Dec 2023, 94 holding months. The first formation date is 2016-02-29.
+  - **First half:** Mar 2016 – Dec 2019.
+  - **Second half:** Jan 2020 – Dec 2023.
+  - **Holdout:** unchanged, Jan 2024 – Nov 2026.
+
+**A1.3 Raw vs. adjusted prices (§2, §3, §5).**
+- **Raw closes** (`adjustment=raw`) are used for:
+  - the $5 price filter;
+  - market cap (raw formation close × cover-page shares);
+  - the 20-day dollar-volume filter (raw close × raw volume).
+- **Adjusted closes** (`adjustment=all`) are used only for returns.
+- Why: adjusted history rescales past prices for later splits and dividends, so a stock that later split can fail the $5 filter.
+
+**A1.4 Picking values by period end date (§4).**
+1. **A 10-K's fiscal period end:** the latest `end` date of an `Assets` fact reported in that filing (same accession number), counting only `form = 10-K`.
+2. **The original 10-K for that period end:** among all `form = 10-K` filings with that period end, the one with the earliest `filed` date. Values come only from that filing. EDGAR's `fy` and `fp` labels are not used, because they describe the filing, not the value.
+3. **Flow values (Earnings_y, CFO_y):** a tag counts as present only if that filing has a fact for it with `end` = the period end and a duration of 350–380 days. Tags are tried in the fallback order of §4. If no tag qualifies, the firm-year is excluded.
+4. **Assets:**
+   - Assets_y is the `Assets` value at the period end.
+   - Assets_{y−1} is the latest `Assets` value in the same filing whose date is 350–380 days before the period end.
+5. **Conflicts:** if one filing reports two different values for the same tag and date, the firm-year is excluded as ambiguous. Each exclusion reason is counted in the audit.
+
+**A1.5 Ticker matching by CIK (§3, §12). No name matching.**
+1. **Candidates, in order:**
+   - (a) the SEC's current ticker list (`company_tickers_exchange.json`) for that CIK;
+   - (b) only if (a) gives no accepted symbol: the trading symbol(s) on that 10-K's XBRL cover page (`dei:TradingSymbol`), which exists only for filings from mid-2019 on.
+   - SEC class notation is converted to Alpaca's (for example `BRK-B` becomes `BRK.B`).
+2. **Acceptance:**
+   - A symbol is accepted for a firm-year only if Alpaca has a SIP daily bar for it on the validation date.
+   - The validation date is the first trading day on or after the 10-K's `filed` date, or 2016-01-04 if the filing is older, because SIP history starts then.
+3. **One listing per CIK:**
+   - If several symbols are accepted for a CIK (share classes), the one with the highest 20-day raw dollar volume at each formation date is used.
+   - That listing's raw close is used for the price, market-cap and volume filters, and its adjusted prices for returns.
+4. **Collisions:** if two CIKs map to the same symbol on the same formation date, both are dropped for that date. Collisions are counted.
+5. **Unmatched:** everything unmatched counts as missing price data in §7 item 4.
+
+**A1.6 Share classes (§3).**
+- **Shares outstanding:** the sum of `dei:EntityCommonStockSharesOutstanding` over every share class reported on that 10-K's cover page.
+- **Where the value comes from:**
+  - the `companyfacts` value when it exists and the CIK has only one symbol in the SEC's current list;
+  - otherwise the 10-K's own XBRL cover page, summing all classes reported there.
+- **Partial data:** if only some classes are available, the partial sum is used for the market-cap filter. If none are available, the firm-year is excluded.
+- **Returns:** the single class chosen in A1.5.3.
+
+**A1.7 SEC access.**
+- The SEC User-Agent is read from `SEC_USER_AGENT` in `.env`. It is never written in code or committed.
+- Requests stay under SEC's rate limit: at most 5 per second, with backoff on refusals.
+
+**A1.8 Audit details (§7). Fixed now so the audit can't be shaped by its output.**
+1. **Formation dates:** the last trading day of each month, from SPY's SIP trading calendar.
+   - Primary formations run 2016-02-29 to 2023-11-30; holdout formations run 2023-12-29 to 2026-10-30.
+   - Every §7 statistic is reported separately for primary and holdout.
+2. **Dollar volume:** the 20-day figure averages raw close × raw volume over the 20 market trading days ending at the formation date. Days with no bar count as zero.
+3. **Quintiles:** at each formation date, eligible stocks are ranked by Accruals and split into five equal groups (ties broken by order). Q1 is the lowest accruals.
+4. **§7 item 4, missing price data:**
+   - **Population:** firm-years that pass the EDGAR-side filters: §3 items 1–3 (10-K filer, SIC, valid accruals and timing).
+   - **Quintile:** each firm-year is placed in a quintile using the breakpoints of the eligible universe at its first formation date.
+   - **"Missing"** has two parts, reported separately: (i) no accepted ticker match; (ii) matched, but no Alpaca bar on that formation date.
+   - **Report-only extra view:** the same breakdown restricted to firm-years whose cover-page `dei:EntityPublicFloat` is ≥ $300M. This removes shells and micro-caps that would fail the market-cap filter anyway.
+5. **The 10 random firm-years for Ethan's hand check:**
+   - They are drawn with numpy seed **20261218** from firm-years that are eligible at least once.
+   - Each one shows: company, CIK, accession number and EDGAR link, period end, `filed` date, the tag used for each component, Earnings, CFO, Assets_y, Assets_{y−1}, AvgAssets and Accruals.
+   - No prices or returns are shown.
+
+**A1.9 Added limitations (§12).**
+- **Pre-2019 delisting gap:** EDGAR has no ticker for delisted companies, and cover-page tickers exist only from mid-2019. Firms that delisted between 2016 and mid-2019 can be matched only if they still appear in SEC's current ticker list, which they usually don't. Most of them will count as missing. §7 item 4 measures how much.
+- **Reused symbols:** a current-list ticker may have belonged to a different company earlier. Alpaca bars do not carry a CIK, so a reused symbol can't always be detected. The collision rule (A1.5.4) catches it only when both companies map to the symbol.
+- **Non-common share classes:** the current SEC list can include preferred shares or warrants. A1.5.3 picks the most traded listing, which is normally the common stock, but not always.
+- **Current SIC codes:** SIC comes from EDGAR's current company record, not the code at the time. Firms that changed industry are classified by their present code.
