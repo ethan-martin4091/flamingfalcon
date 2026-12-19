@@ -225,6 +225,7 @@ class Worker:
             "drawdown": round(dd, 4),
             "open_positions": sorted(self.broker.positions),
             "tickers_with_fresh_data": len(fresh),
+            "price_source": (price_data or {}).get("source"),
             "macro_regime": (macro_data or {}).get("regime"),
             "sentiment_enabled": sentiment_data.get("enabled", False),
             "adapters": {n: a.status() for n, a in self.adapters.items()},

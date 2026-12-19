@@ -4,6 +4,8 @@ Sleeve rules (the Alpaca account may hold other positions the worker didn't open
   * the worker has its own budget (PAPER_STARTING_CASH, default 100k) tracked in state/portfolio.json
   * every order carries a client_order_id starting with "hermes-"
   * it only ever sells the exact quantity it bought, never "close the whole position"
+  * before every sell it re-reads the buy order from Alpaca and refuses unless that order's
+    client_order_id starts with "hermes-", is a buy, and is for the same symbol
   * if a position was reduced outside the worker, it shrinks its own record to match
   * it skips entries in tickers where the account is short
 
@@ -24,6 +26,7 @@ from .common import TRADES_PATH, append_jsonl, now_iso
 PAPER_URL = "https://paper-api.alpaca.markets"
 DATA_URL = "https://data.alpaca.markets"
 FILL_TIMEOUT_S = 20
+CLIENT_PREFIX = "hermes-"
 
 
 class AlpacaError(Exception):
@@ -99,7 +102,7 @@ class AlpacaBroker(PaperBroker):
             "side": side,
             "type": "market",
             "time_in_force": "day",
-            "client_order_id": f"hermes-{symbol}-{side}-{uuid.uuid4().hex[:10]}",
+            "client_order_id": f"{CLIENT_PREFIX}{symbol}-{side}-{uuid.uuid4().hex[:10]}",
         }
         if notional is not None:
             body["notional"] = f"{notional:.2f}"
@@ -147,6 +150,7 @@ class AlpacaBroker(PaperBroker):
             "stop_price": fill * (1 - stop_pct / 100),
             "last_price": price,
             "order_id": order["id"],
+            "client_order_id": order.get("client_order_id"),
             **context,
         }
         rec = {"event": "open", "ts": now_iso(), "ticker": ticker, "side": "long", "qty": qty, "price": fill,
@@ -154,8 +158,19 @@ class AlpacaBroker(PaperBroker):
         append_jsonl(TRADES_PATH, rec)
         return rec
 
+    def _verify_own(self, ticker: str, pos: dict[str, Any]) -> None:
+        """Refuse to sell unless the sleeve position traces back to a filled hermes- buy of this symbol."""
+        if not pos.get("order_id"):
+            raise AlpacaError(f"refusing to sell {ticker}: sleeve record has no buy order id")
+        buy = self._get(f"/v2/orders/{pos['order_id']}")
+        if not (str(buy.get("client_order_id", "")).startswith(CLIENT_PREFIX) and buy.get("side") == "buy"
+                and buy.get("symbol") == ticker and float(buy.get("filled_qty") or 0) + 1e-6 >= float(pos["qty"])):
+            raise AlpacaError(f"refusing to sell {ticker}: order {pos['order_id']} is not a filled {CLIENT_PREFIX} buy "
+                              f"covering qty {pos['qty']}")
+
     def close(self, ticker: str, price: float, reason: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         pos = self.positions[ticker]
+        self._verify_own(ticker, pos)
         held = getattr(self, "_account_qty", {}).get(ticker, pos["qty"])
         qty = min(float(pos["qty"]), max(0.0, held))
         order = self._submit(ticker, "sell", qty=qty) if qty > 0 else None
