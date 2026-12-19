@@ -77,6 +77,25 @@ Anything else is a **FAIL**. A fail is reported as plainly as a pass, and there 
 - Trade count, skipped entries, average exposure, max drawdown and Sharpe.
 - The strategy vs. SPY buy-and-hold.
 
+## Amendment 1 (2026-12-18, before any data was downloaded): clarifications only, no rule changed
+
+1. **Criterion 3's p-value:** it tests H0 "mean ≤ 0". The 14 bps is a separate bar the mean itself must clear.
+2. **p-values:** all use the normal approximation with Newey–West (Bartlett kernel) standard errors.
+3. **"Expected bars" for the 90% coverage rule:** the union of every universe ticker's regular-hours bar times in the period. This is the trading calendar as seen in the data, half days included.
+4. **The 78 bars are counted in each ticker's own bar series.** IEX skips a 5-minute bar with no trades, so a hold can occasionally run slightly past one day.
+5. **Several events on the same bar:**
+   - exits are processed first, then entries in alphabetical order by ticker;
+   - entry sizing uses equity marked at that bar's closes, or the last known close for a ticker with no bar.
+6. **Average exposure:** the mean, over every bar time in the period, of stock value ÷ equity.
+7. **Daily series:**
+   - each day's value is the equity at that day's last bar;
+   - the first day is measured against the $100,000 start;
+   - the basket uses the same days.
+8. **Criterion 3 baseline and signals:**
+   - the baseline is per ticker and 5-minute time-of-day slot, over every bar in the period whose 78-bar window ends inside the period;
+   - criterion 3 uses every signal, including ones not traded because the ticker was already held or cash was short.
+9. **Per-year results** compound within each calendar year.
+
 ## Procedure
 
 1. Commit this file.
