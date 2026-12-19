@@ -38,13 +38,18 @@ OUT = ROOT / "runs" / "accruals_audit"
 SIP_START = date(2016, 1, 4)
 PRIMARY_FORMATIONS = (date(2016, 2, 29), date(2023, 11, 30))
 HOLDOUT_FORMATIONS = (date(2023, 12, 29), date(2026, 10, 30))
-EARNINGS_TAGS = ("IncomeLossFromContinuingOperations", "NetIncomeLoss")
+EARNINGS_TAGS = ("IncomeLossFromContinuingOperations", "ProfitLoss", "NetIncomeLoss")  # Amendment 2: before NCI
 CFO_TAGS = ("NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "NetCashProvidedByUsedInOperatingActivities")
 MIN_PRICE, MIN_MCAP, MIN_ADV = 5.0, 300e6, 2e6
 ADV_DAYS, MAX_AGE_MONTHS = 20, 15
 SEED = 20261218
 COVER_TICKER_FROM = date(2019, 6, 1)  # cover-page dei:TradingSymbol tagging began mid-2019 (A1.5.1b)
 SEC_RPS = 5.0
+GAP_LIMIT_PTS = 3.0   # A2.3
+MIN_PRIMARY_MONTHS = 36
+HAND_CHECK_ACCNS = ("0000067215-19-000008", "0000712515-25-000022", "0000950170-24-070222", "0000769397-20-000013",
+                    "0000798354-20-000006", "0000837465-22-000005", "0000886206-21-000040", "0001549346-20-000007",
+                    "0001628280-23-034807", "0001674910-19-000209")  # A2.4: pinned from the first audit run
 
 COMPANYFACTS_ZIP = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
 SUBMISSIONS_ZIP = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
@@ -221,7 +226,7 @@ def firm_years_for(cik: int, facts: dict, filed_lo: str, filed_hi: str) -> tuple
 
 
 def load_firm_years(sec: Sec, companies: dict, filings: dict) -> tuple[pd.DataFrame, Counter]:
-    pkl = CACHE / "firm_years.pkl"
+    pkl = CACHE / "firm_years_a2.pkl"  # Amendment 2 earnings definition
     if pkl.exists():
         return pickle.loads(pkl.read_bytes())
     zpath = CACHE / "companyfacts.zip"
@@ -617,26 +622,86 @@ def report(fy, pdf, reasons, formations, classify, shares_used, covers) -> None:
     md += ["Note: an unmatched firm cannot be tested against the price, market-cap and volume filters, so this "
            "population includes shells and micro-caps that would fail them anyway; the public-float view removes most of them.", ""]
 
-    # 5. random firm-years for the hand check
-    elig = fy[fy["ever_eligible"]].sort_values(["cik", "period_end"]).reset_index()
-    rng = np.random.default_rng(SEED)
-    pick = elig.iloc[sorted(rng.choice(len(elig), size=10, replace=False))]
-    out["hand_check"] = {"seed": SEED, "population": len(elig), "rows": []}
-    md += ["## 5. Hand check: 10 random firm-years", "",
-           f"numpy `default_rng({SEED})`, drawn from {len(elig):,} firm-years eligible at least once. "
-           "Values in USD as reported (not scaled).", "",
+    # 5. hand check: the 10 filings pinned by A2.4, recomputed; changes vs. the first audit marked
+    v1_path = OUT / "audit_v1.json"
+    v1 = {r["accn"]: r for r in json.loads(v1_path.read_text())["hand_check"]["rows"]} if v1_path.exists() else {}
+    out["hand_check"] = {"seed_of_original_draw": SEED, "pinned_accessions": list(HAND_CHECK_ACCNS), "rows": []}
+    md += ["## 5. Hand check: the same 10 filings (pinned by Amendment 2), recomputed", "",
+           "**Bold ✱** = changed since the first audit (old value in brackets). Values in USD as reported.", "",
            "| # | Company (CIK) | 10-K filing | Period end | Filed | Earnings (tag) | CFO (tag) | Assets_y | Assets_y−1 | "
            "AvgAssets | Accruals |", "|---|---|---|---|---|---|---|---|---|---|---|"]
-    for n, r in enumerate(pick.itertuples(), 1):
-        link = f"https://www.sec.gov/Archives/edgar/data/{r.cik}/{r.accn.replace('-', '')}/"
-        row = {k: getattr(r, k) for k in ("name", "cik", "accn", "period_end", "filed", "earnings_tag", "earnings", "cfo_tag",
-                                          "cfo", "assets", "assets_prev", "avg_assets", "accruals")}
+    short = lambda t: {"IncomeLossFromContinuingOperations": "IncomeLossFromContOps", "ProfitLoss": "ProfitLoss",
+                       "NetIncomeLoss": "NetIncomeLoss"}.get(t, "NetCashOps(ContOps)" if str(t).endswith("ContinuingOperations")
+                                                         else "NetCashOps")
+    for n, accn in enumerate(HAND_CHECK_ACCNS, 1):
+        hit = fy[fy["accn"] == accn]
+        old = v1.get(accn, {})
+        if hit.empty:
+            md.append(f"| {n} | {old.get('name', '?')} | {accn} | | | **no longer a valid firm-year** | | | | | |")
+            out["hand_check"]["rows"].append({"accn": accn, "missing": True})
+            continue
+        r = hit.iloc[0]
+        link = f"https://www.sec.gov/Archives/edgar/data/{r.cik}/{accn.replace('-', '')}/"
+        row = {k: (r[k].item() if hasattr(r[k], "item") else r[k]) for k in ("name", "cik", "accn", "period_end", "filed",
+               "earnings_tag", "earnings", "cfo_tag", "cfo", "assets", "assets_prev", "avg_assets", "accruals")}
+        row["eligible_at_least_once"] = bool(r["ever_eligible"])
         out["hand_check"]["rows"].append({**row, "link": link})
-        short = lambda t: "IncomeLossFromContOps" if t.startswith("IncomeLossFrom") else (
-            "NetCashOps(ContOps)" if t.endswith("ContinuingOperations") else ("NetCashOps" if t.startswith("NetCash") else t))
-        md.append(f"| {n} | {r.name} ({r.cik}) | [{r.accn}]({link}) | {r.period_end} | {r.filed} | "
-                  f"{r.earnings:,.0f} ({short(r.earnings_tag)}) | {r.cfo:,.0f} ({short(r.cfo_tag)}) | {r.assets:,.0f} | "
-                  f"{r.assets_prev:,.0f} | {r.avg_assets:,.0f} | {r.accruals:+.4f} |")
+
+        def cell(key, fmt, tag_key=None):
+            val = fmt(row[key]) + (f" ({short(row[tag_key])})" if tag_key else "")
+            changed = key in old and (abs(float(old[key]) - float(row[key])) > 1e-9 or (tag_key and old.get(tag_key) != row[tag_key]))
+            if not changed:
+                return val
+            prev = fmt(old[key]) + (f", {short(old[tag_key])}" if tag_key else "")
+            return f"**{val} ✱** [{prev}]"
+        money = lambda v: f"{v:,.0f}"
+        md.append(f"| {n} | {row['name']} ({row['cik']}) | [{accn}]({link}) | {row['period_end']} | {row['filed']} | "
+                  f"{cell('earnings', money, 'earnings_tag')} | {cell('cfo', money, 'cfo_tag')} | {cell('assets', money)} | "
+                  f"{cell('assets_prev', money)} | {cell('avg_assets', money)} | {cell('accruals', lambda v: f'{v:+.4f}')} |")
+    md.append("")
+
+    # A2.2 gap by formation year + A2.3 survivorship rule
+    pop["first_year"] = pop["first_formation"].map(lambda t: t.year)
+    gap_rows, gaps = [], {"all": {}, "public_float_ge_300M": {}}
+    for view, sub in (("all", pop), ("public_float_ge_300M", pop[pop["public_float"].fillna(0) >= MIN_MCAP])):
+        for y, g in sub.groupby("first_year"):
+            miss = {q: 1 - (g[g["quintile_at_first"] == q]["status"] == "priced").mean() for q in (1, 5)
+                    if (g["quintile_at_first"] == q).any()}
+            n1, n5 = int((g["quintile_at_first"] == 1).sum()), int((g["quintile_at_first"] == 5).sum())
+            if 1 in miss and 5 in miss:
+                gaps[view][int(y)] = {"q1_missing": miss[1], "q5_missing": miss[5], "gap_pts": 100 * (miss[1] - miss[5]),
+                                      "n_q1": n1, "n_q5": n5}
+    years = sorted(gaps["public_float_ge_300M"])
+    start_year = next((y for y in years if all(abs(gaps["public_float_ge_300M"][z]["gap_pts"]) <= GAP_LIMIT_PTS
+                                              for z in years if z >= y)), None)
+    if start_year is None:
+        rule = {"outcome": "no_year_qualifies", "text": "No formation year qualifies: decision goes back to Ethan (A2.3.4)."}
+    else:
+        first_month = (2016, 3) if start_year == 2016 else (start_year, 1)
+        n_primary = (2023 - first_month[0]) * 12 + (12 - first_month[1] + 1)
+        if n_primary >= MIN_PRIMARY_MONTHS:
+            h1 = math.ceil(n_primary / 2)
+            rule = {"outcome": "primary_plus_holdout", "start_year": start_year, "primary_months": n_primary,
+                    "primary": f"{first_month[0]}-{first_month[1]:02d} to 2023-12", "first_half_months": h1,
+                    "second_half_months": n_primary - h1, "holdout": "2024-01 to 2026-11", "criterion_4": "kept"}
+        else:
+            n_all = (2026 - first_month[0]) * 12 + (11 - first_month[1] + 1)
+            h1 = math.ceil(n_all / 2)
+            rule = {"outcome": "merged_single_period", "start_year": start_year, "primary_would_be_months": n_primary,
+                    "period": f"{first_month[0]}-{first_month[1]:02d} to 2026-11", "months": n_all,
+                    "first_half_months": h1, "second_half_months": n_all - h1, "criterion_4": "dropped"}
+    out["survivorship_gap_by_year"], out["survivorship_rule"] = gaps, rule
+    md += ["## 4b. Q1 − Q5 missing-price gap by formation year (Amendment 2, no returns)", "",
+           "Year = calendar year of the firm-year's first formation date. Gap = Q1 missing − Q5 missing, in points.", "",
+           "| Year | Float ≥ $300M: Q1 missing | Q5 missing | **Gap** | n Q1 / Q5 | All: Q1 missing | Q5 missing | Gap |",
+           "|---|---|---|---|---|---|---|---|"]
+    for y in sorted(set(gaps["all"]) | set(gaps["public_float_ge_300M"])):
+        f, a = gaps["public_float_ge_300M"].get(y), gaps["all"].get(y)
+        fcols = (f"{f['q1_missing']:.1%} | {f['q5_missing']:.1%} | **{f['gap_pts']:+.1f}** | {f['n_q1']:,} / {f['n_q5']:,}"
+                 if f else "– | – | – | –")
+        acols = f"{a['q1_missing']:.1%} | {a['q5_missing']:.1%} | {a['gap_pts']:+.1f}" if a else "– | – | –"
+        md.append(f"| {y} | {fcols} | {acols} |")
+    md += ["", "**Survivorship rule (A2.3):** " + json.dumps(rule), ""]
 
     # 6. feed + supporting counts
     src = Counter(v[1] for v in shares_used.values())
