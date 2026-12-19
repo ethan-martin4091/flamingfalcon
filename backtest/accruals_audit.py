@@ -465,7 +465,8 @@ def main() -> int:
     per_cik: dict[int, tuple] = {}
     for c, g in fy.groupby("cik"):
         idx = g.index.to_numpy()
-        per_cik[c] = (idx, np.array([d.toordinal() for d in g["signal_date"]]),
+        # a filing on the calendar's last day has no next trading day: it can never be active (date.max)
+        per_cik[c] = (idx, np.array([(d or date.max).toordinal() for d in g["signal_date"]]),
                       np.array([d.toordinal() for d in g["filed_d"]]))
     shares_used: dict[int, tuple] = {}
     panel, first_formation = [], {}
