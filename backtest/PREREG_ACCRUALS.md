@@ -297,3 +297,31 @@ If criterion 1, 2 or 3 fails, the holdout is still run once and reported, but th
   - 0000837465-22-000005, 0000886206-21-000040, 0001549346-20-000007, 0001628280-23-034807, 0001674910-19-000209.
 - They are recomputed under A2.1, with changed values marked.
 - They are pinned by accession number because A2.1 changes the pool of firm-years, and the same seed would draw different firms from a different pool.
+
+### Amendment 3 · 2026-12-19 · affects which months are tested (committed before any return is computed)
+
+**Disclosure:** this amendment was written **after** seeing the Amendment 2 audit's year-by-year Q1 − Q5 gap table, and **before** any return was computed or viewed.
+
+**Why:**
+- Amendment 2's rule (A2.3.1) had a design flaw: it let holdout years (2024–2026) decide where the primary period starts.
+- The rule exists to exclude the pre-2019 ticker-matching gap (A1.9), and holdout years cannot be affected by that gap.
+- Under A2.3.1, the float ≥ $300M gap of +3.014 points in 2025 disqualified every start year before 2026. The gap came from 15 of 416 Q1 firm-years missing against 2 of 338 in Q5. The result was an 11-month test.
+
+**A3.1 Start-year rule (replaces A2.3.1).**
+- The primary period starts in January of the first formation year Y in which |Q1 − Q5 gap| ≤ 3 points in the float ≥ $300M view, and stays ≤ 3 points in every formation year from Y through 2023.
+- Years after 2023 do not affect the start year.
+- The gap is as defined in A2.2. The absolute value is used, as in A2.3.1.
+- A2.3.2 – A2.3.5 still apply: the 36-month test, the midpoint halves, the merged-period fallback, the no-qualifying-year fallback, and the survivorship-biased report-only results.
+- The holdout is unchanged: Jan 2024 – Nov 2026, criterion 4.
+
+**A3.2 Resulting periods** (from the Amendment 2 audit table, float ≥ $300M gaps):
+- **Gaps by year:**
+  - 2016 +12.43, 2017 +16.47, 2018 +20.10, 2019 +17.90: these fail.
+  - 2020 +1.46, 2021 −0.67, 2022 +2.30, 2023 +1.23: all ≤ 3.
+- **Start year Y = 2020.**
+- **Primary:** Jan 2020 – Dec 2023, **48 holding months**. The first formation date is 2019-12-31, the last trading day of Dec 2019. Since 48 ≥ 36, primary and holdout stay separate.
+- **Criterion 3's halves:** Jan 2020 – Dec 2021 (24 months) and Jan 2022 – Dec 2023 (24 months).
+- **Holdout:** Jan 2024 – Nov 2026 (35 months), criterion 4 kept.
+- **Report-only, labelled "survivorship-biased":** results over Mar 2016 – Dec 2023 (A2.3.5).
+
+**A3.3 Report-only audit addition (no returns).** For each formation year, the float ≥ $300M view breaks Q1's and Q5's missing firm-years down by cause: no ticker match, matched but no bar on the date, or ticker collision. This shows what produced 2025's gap. It does not affect any rule.
